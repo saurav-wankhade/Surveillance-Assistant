@@ -18,14 +18,14 @@ app = FastAPI(
     version="1.0.0",
 )
 
-frontend_url = os.getenv("FRONTEND_URL", "").rstrip("/")
-
 allowed_origins = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
+    "https://surveillance-assistant-orcin.vercel.app",
 ]
 
-if frontend_url:
+frontend_url = os.getenv("FRONTEND_URL", "").rstrip("/")
+if frontend_url and frontend_url not in allowed_origins:
     allowed_origins.append(frontend_url)
 
 app.add_middleware(
