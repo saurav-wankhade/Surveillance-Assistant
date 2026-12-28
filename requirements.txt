@@ -1,0 +1,8 @@
+google-genai
+python-dotenv
+pydantic
+cryptography==48.0.1
+psycopg[binary]
+fastapi
+uvicorn[standard]
+python-multipart==0.0.37
