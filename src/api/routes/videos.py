@@ -190,12 +190,23 @@ async def upload_video(
     try:
         duration = get_video_duration(video_path)
 
-    except Exception:
+    except (OSError, ValueError):
+        logging.exception(
+            "Unable to determine MP4 duration for uploaded video %s",
+            original_filename,
+        )
         video_path.unlink(missing_ok=True)
 
         raise HTTPException(
             status_code=400,
-            detail="Invalid or unsupported MP4 video.",
+            detail="Unable to determine a valid duration from this MP4 video.",
+        )
+
+    if duration < 0.01:
+        video_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=400,
+            detail="The video must be at least 0.01 seconds long.",
         )
 
     try:

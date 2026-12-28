@@ -1,7 +1,6 @@
 
 import os
 import time
-import struct
 import re
 import argparse
 from pathlib import Path
@@ -15,40 +14,13 @@ from src.event_extractor import (
     EventResult,
     VideoAnalysis,
 )
+from src.video_metadata import get_video_duration
 
 
 load_dotenv()
 
 API_KEY = os.getenv("GEMINI_API_KEY")
 MODEL_NAME = os.getenv("GEMINI_MODEL")
-
-
-def get_video_duration(video_path):
-    """Extract duration from the MP4 movie header."""
-
-    data = Path(video_path).read_bytes()
-    offset = data.find(b"mvhd")
-
-    if offset == -1:
-        raise ValueError("Could not find MP4 movie header.")
-
-    version = data[offset + 4]
-
-    if version == 0:
-        timescale = struct.unpack_from(">I", data, offset + 16)[0]
-        duration = struct.unpack_from(">I", data, offset + 20)[0]
-
-    elif version == 1:
-        timescale = struct.unpack_from(">I", data, offset + 24)[0]
-        duration = struct.unpack_from(">Q", data, offset + 28)[0]
-
-    else:
-        raise ValueError(f"Unsupported MP4 header version: {version}")
-
-    if timescale == 0:
-        raise ValueError("Invalid MP4 timescale.")
-
-    return duration / timescale
 
 
 def upload_video(client, video_path):
