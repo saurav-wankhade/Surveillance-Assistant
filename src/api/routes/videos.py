@@ -6,23 +6,28 @@ from uuid import UUID, uuid4
 from fastapi import (
     APIRouter,
     BackgroundTasks,
+    Depends,
     File,
     HTTPException,
     UploadFile,
 )
 
+from src.auth import get_current_admin, require_csrf
 from src.database import get_connection
 from src.video_processor import get_video_duration, process_video
 from src.import_analysis import import_analysis
 
 
-router = APIRouter(prefix="/api/v1/videos", tags=["Videos"])
+router = APIRouter(
+    prefix="/api/v1/videos",
+    tags=["Videos"],
+)
 
 UPLOAD_DIR = Path("videos/uploads")
 OUTPUT_DIR = Path("output")
 
-MAX_FILE_SIZE = 500 * 1024 * 1024  # 500 MB
-CHUNK_SIZE = 1024 * 1024  # 1 MB
+MAX_FILE_SIZE = 500 * 1024 * 1024
+CHUNK_SIZE = 1024 * 1024
 
 
 def process_uploaded_video(
@@ -34,22 +39,20 @@ def process_uploaded_video(
     """Process an uploaded video and import its analysis."""
 
     try:
-        print(f"Starting processing for video: {video_id}")
+        logging.info("Starting processing for video: %s", video_id)
 
-        # Run Gemini video analysis.
         process_video(
             video_path=Path(video_path),
             output_dir=Path(output_dir),
         )
 
-        # Import the generated analysis into PostgreSQL.
         import_analysis(
             video_id=video_id,
             analysis_path=Path(output_dir) / "analysis.json",
             duration=duration,
         )
 
-        print(f"Video processing completed: {video_id}")
+        logging.info("Video processing completed: %s", video_id)
 
     except Exception:
         logging.exception(
@@ -76,7 +79,9 @@ def process_uploaded_video(
 
 
 @router.get("/")
-def list_videos():
+def list_videos(
+    admin: dict = Depends(get_current_admin),
+):
     with get_connection() as connection:
         with connection.cursor() as cursor:
             cursor.execute(
@@ -112,6 +117,7 @@ def list_videos():
 async def upload_video(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
+    admin: dict = Depends(require_csrf),
 ):
     """Upload an MP4 video and start background processing."""
 
@@ -133,10 +139,7 @@ async def upload_video(
 
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-    video_path = (
-        UPLOAD_DIR / f"{video_id}_{original_filename}"
-    )
-
+    video_path = UPLOAD_DIR / f"{video_id}_{original_filename}"
     output_dir = OUTPUT_DIR / str(video_id)
 
     total_size = 0
@@ -166,6 +169,8 @@ async def upload_video(
     except Exception:
         video_path.unlink(missing_ok=True)
 
+        logging.exception("Unable to save uploaded video.")
+
         raise HTTPException(
             status_code=500,
             detail="Unable to save the uploaded video.",
@@ -182,7 +187,6 @@ async def upload_video(
             detail="The uploaded video is empty.",
         )
 
-    # Validate the MP4 header and determine its duration.
     try:
         duration = get_video_duration(video_path)
 
@@ -194,7 +198,6 @@ async def upload_video(
             detail="Invalid or unsupported MP4 video.",
         )
 
-    # Create the video record before background processing.
     try:
         with get_connection() as connection:
             with connection.cursor() as cursor:
@@ -227,7 +230,6 @@ async def upload_video(
             detail="Unable to register the uploaded video.",
         )
 
-    # Start processing after returning the upload response.
     background_tasks.add_task(
         process_uploaded_video,
         str(video_id),
@@ -246,7 +248,10 @@ async def upload_video(
 
 
 @router.get("/{video_id}")
-def get_video(video_id: UUID):
+def get_video(
+    video_id: UUID,
+    admin: dict = Depends(get_current_admin),
+):
     with get_connection() as connection:
         with connection.cursor() as cursor:
             cursor.execute(

@@ -8,9 +8,11 @@ import {
   Plus,
   MessageSquare,
   Loader2,
-  ArrowLeft,
+  Video,
+  ChevronDown,
 } from "lucide-react";
 import { apiRequest } from "../services/api";
+import type { Video as VideoRecord } from "../types";
 
 interface ChatResponse {
   video_id: string;
@@ -25,11 +27,15 @@ interface Message {
 }
 
 const welcomeMessage =
-  "Hello. I'm AEROSCOPE Intelligence. I can answer questions about this video's processed surveillance footage using timestamped observations and detected events. What would you like to investigate?";
+  "Hello. I'm Surveillance Intelligence. Select a processed video and I can answer questions about its footage using timestamped observations and detected events. What would you like to investigate?";
 
 export default function Assistant() {
   const { videoId } = useParams<{ videoId: string }>();
   const navigate = useNavigate();
+
+  const [videos, setVideos] = useState<VideoRecord[]>([]);
+  const [videosLoading, setVideosLoading] = useState(true);
+  const [selectedVideoId, setSelectedVideoId] = useState(videoId ?? "");
 
   const [messages, setMessages] = useState<Message[]>([
     { role: "assistant", content: welcomeMessage },
@@ -43,7 +49,48 @@ export default function Assistant() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
+  const selectedVideo = videos.find(
+    (video) => video.id === selectedVideoId,
+  );
+
+  const completedVideos = videos.filter(
+    (video) => video.processing_status === "completed",
+  );
+
   useEffect(() => {
+    async function loadVideos() {
+      try {
+        setVideosLoading(true);
+        const data = await apiRequest<VideoRecord[]>("/videos/");
+        setVideos(data);
+
+        if (videoId) {
+          const matchingVideo = data.find(
+            (video) =>
+              video.id === videoId &&
+              video.processing_status === "completed",
+          );
+
+          if (!matchingVideo) {
+            setError("The selected video was not found or has not finished processing.");
+          }
+        }
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load the video library.",
+        );
+      } finally {
+        setVideosLoading(false);
+      }
+    }
+
+    loadVideos();
+  }, []);
+
+  useEffect(() => {
+    setSelectedVideoId(videoId ?? "");
     setMessages([{ role: "assistant", content: welcomeMessage }]);
     setConversationId(null);
     setQuestion("");
@@ -54,10 +101,22 @@ export default function Assistant() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, sending]);
 
+  function selectVideo(id: string) {
+    if (sending) return;
+
+    setSelectedVideoId(id);
+
+    if (id) {
+      navigate(`/videos/${id}/assistant`);
+    } else {
+      navigate("/assistant");
+    }
+  }
+
   async function sendMessage(text = question) {
     const trimmed = text.trim();
 
-    if (!trimmed || sending || !videoId) return;
+    if (!trimmed || sending || !selectedVideoId) return;
 
     setMessages((previous) => [
       ...previous,
@@ -70,7 +129,7 @@ export default function Assistant() {
 
     try {
       const data = await apiRequest<ChatResponse>(
-        `/videos/${videoId}/ask`,
+        `/videos/${selectedVideoId}/ask`,
         {
           method: "POST",
           headers: {
@@ -102,12 +161,14 @@ export default function Assistant() {
   }
 
   function startNewConversation() {
+    if (!selectedVideoId) return;
+
     setConversationId(null);
     setMessages([
       {
         role: "assistant",
         content:
-          "New investigation started. Ask me anything about this video's processed surveillance footage.",
+          "New investigation started. Ask me anything about the selected video's processed surveillance footage.",
       },
     ]);
     setError(null);
@@ -121,20 +182,12 @@ export default function Assistant() {
     "Were any events classified as concerning?",
   ];
 
-  if (!videoId) {
-    return (
-      <div className="p-8 text-sm text-red-700">
-        No video selected. Please open an investigation from the video library.
-      </div>
-    );
-  }
-
   return (
     <div className="flex h-screen min-h-[600px] flex-col">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#D8D0B9] bg-paper px-8 py-5">
         <div>
           <p className="mb-1 font-mono text-[10px] tracking-[0.2em] text-olive">
-            AEROSCOPE / INTELLIGENCE AGENT
+            SURVEILLANCE INTELLIGENCE / AI AGENT
           </p>
 
           <div className="flex items-center gap-3">
@@ -151,31 +204,73 @@ export default function Assistant() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => navigate(`/videos/${videoId}`)}
-            className="flex items-center gap-2 border border-[#D8D0B9] bg-cream px-3 py-2.5 text-xs transition-colors hover:border-olive"
-          >
-            <ArrowLeft size={15} />
-            Dashboard
-          </button>
-
-          <button
-            onClick={startNewConversation}
-            disabled={sending}
-            className="flex items-center gap-2 border border-[#D8D0B9] bg-cream px-4 py-2.5 text-xs font-medium transition-colors hover:border-olive disabled:opacity-50"
-          >
-            <Plus size={15} />
-            New investigation
-          </button>
-        </div>
+        <button
+          onClick={startNewConversation}
+          disabled={sending || !selectedVideoId}
+          className="flex items-center gap-2 border border-[#D8D0B9] bg-cream px-4 py-2.5 text-xs font-medium transition-colors hover:border-olive disabled:opacity-50"
+        >
+          <Plus size={15} />
+          New investigation
+        </button>
       </header>
 
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-[#D8D0B9] bg-[#EDE8D9] px-8 py-3">
+      {/* Video selection */}
+      <section className="border-b border-[#D8D0B9] bg-[#EDE8D9] px-8 py-4">
+        <div className="mx-auto max-w-4xl">
+          <label
+            htmlFor="assistant-video"
+            className="mb-2 flex items-center gap-2 font-mono text-[10px] tracking-wider text-olive-dark"
+          >
+            <Video size={14} />
+            SELECT VIDEO TO INVESTIGATE
+          </label>
+
+          <div className="relative">
+            <select
+              id="assistant-video"
+              value={selectedVideoId}
+              onChange={(event) => selectVideo(event.target.value)}
+              disabled={videosLoading || sending}
+              className="w-full appearance-none border border-[#D8D0B9] bg-[#FAF8F1] px-4 py-3 pr-10 text-sm outline-none focus:border-olive disabled:opacity-50"
+            >
+              <option value="">
+                {videosLoading
+                  ? "Loading video library..."
+                  : "Select a processed video"}
+              </option>
+
+              {completedVideos.map((video) => (
+                <option key={video.id} value={video.id}>
+                  {video.filename} — {video.id.slice(0, 8)}
+                </option>
+              ))}
+            </select>
+
+            <ChevronDown
+              size={16}
+              className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-muted"
+            />
+          </div>
+
+          {selectedVideo && (
+            <p className="mt-2 font-mono text-[10px] text-muted">
+              ACTIVE SOURCE: {selectedVideo.filename} ·{" "}
+              {selectedVideo.duration_seconds.toFixed(1)} SECONDS
+            </p>
+          )}
+        </div>
+      </section>
+
+      {/* Agent status */}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-[#D8D0B9] bg-paper px-8 py-3">
         <div className="flex items-center gap-2">
-          <span className="h-2 w-2 bg-olive" />
+          <span
+            className={`h-2 w-2 ${
+              selectedVideo ? "bg-olive" : "bg-[#C8AD69]"
+            }`}
+          />
           <span className="font-mono text-[10px] tracking-wider text-olive-dark">
-            AGENT READY
+            {selectedVideo ? "AGENT READY" : "AWAITING VIDEO SELECTION"}
           </span>
         </div>
 
@@ -183,11 +278,14 @@ export default function Assistant() {
           SOURCE: PROCESSED VIDEO DATABASE
         </span>
 
-        <span className="font-mono text-[10px] text-muted">
-          VIDEO: {videoId.slice(0, 8).toUpperCase()}
-        </span>
+        {selectedVideo && (
+          <span className="font-mono text-[10px] text-muted">
+            VIDEO: {selectedVideo.id.slice(0, 8).toUpperCase()}
+          </span>
+        )}
       </div>
 
+      {/* Chat messages */}
       <main className="flex-1 overflow-y-auto px-4 py-8 md:px-8">
         <div className="mx-auto max-w-4xl space-y-6">
           {messages.map((message, index) => {
@@ -214,7 +312,7 @@ export default function Assistant() {
                   }`}
                 >
                   <p className="mb-2 font-mono text-[9px] tracking-wider opacity-65">
-                    {isUser ? "YOU" : "AEROSCOPE INTELLIGENCE"}
+                    {isUser ? "YOU" : "SURVEILLANCE INTELLIGENCE"}
                   </p>
 
                   <p className="whitespace-pre-wrap text-sm leading-7">
@@ -254,9 +352,10 @@ export default function Assistant() {
         </div>
       </main>
 
+      {/* Input and suggestions */}
       <footer className="border-t border-[#D8D0B9] bg-paper px-4 py-5 md:px-8">
         <div className="mx-auto max-w-4xl">
-          {messages.length === 1 && (
+          {messages.length === 1 && selectedVideoId && (
             <div className="mb-5">
               <p className="mb-3 font-mono text-[10px] tracking-wider text-muted">
                 SUGGESTED INVESTIGATION QUERIES
@@ -278,6 +377,12 @@ export default function Assistant() {
             </div>
           )}
 
+          {!selectedVideoId && (
+            <p className="mb-4 text-center text-sm text-muted">
+              Select a processed video above to start your investigation.
+            </p>
+          )}
+
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -295,15 +400,19 @@ export default function Assistant() {
                   sendMessage();
                 }
               }}
-              placeholder="Ask a question about this surveillance footage..."
+              placeholder={
+                selectedVideoId
+                  ? "Ask a question about this surveillance footage..."
+                  : "Select a video before asking a question..."
+              }
               rows={2}
-              disabled={sending}
+              disabled={sending || !selectedVideoId}
               className="max-h-32 min-h-[48px] flex-1 resize-y bg-transparent px-2 py-2 text-sm outline-none placeholder:text-muted disabled:opacity-50"
             />
 
             <button
               type="submit"
-              disabled={!question.trim() || sending}
+              disabled={!question.trim() || sending || !selectedVideoId}
               className="flex h-11 w-11 shrink-0 items-center justify-center bg-olive text-white transition-colors hover:bg-olive-dark disabled:cursor-not-allowed disabled:opacity-40"
               aria-label="Send message"
             >

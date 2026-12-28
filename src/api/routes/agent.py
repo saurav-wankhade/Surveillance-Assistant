@@ -1,20 +1,15 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from src.auth import require_csrf
 from src.agent.agent import ask_video
-from src.agent.tools import (
-    create_conversation,
-    save_chat_message,
-)
+from src.agent.tools import create_conversation, save_chat_message
 from src.database import get_connection
 
-router = APIRouter(
-    prefix="/api/v1/videos",
-    tags=["AI Agent"],
-)
+router = APIRouter(prefix="/api/v1/videos", tags=["AI Agent"])
 
 
 class QuestionRequest(BaseModel):
@@ -30,25 +25,24 @@ class AnswerResponse(BaseModel):
 
 
 @router.post("/{video_id}/ask", response_model=AnswerResponse)
-def ask_about_video(video_id: UUID, request: QuestionRequest):
-
-    # Verify that the video exists.
+def ask_about_video(
+    video_id: UUID,
+    request: QuestionRequest,
+    admin: dict = Depends(require_csrf),
+):
     with get_connection() as connection:
         with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT id FROM videos WHERE id = %s;",
                 (str(video_id),),
             )
+
             if cursor.fetchone() is None:
-                raise HTTPException(
-                    status_code=404,
-                    detail="Video not found.",
-                )
+                raise HTTPException(404, "Video not found.")
 
             conversation_id = request.conversation_id
 
             if conversation_id:
-                # Ensure this conversation belongs to this video.
                 cursor.execute(
                     """
                     SELECT id FROM conversations
@@ -59,11 +53,10 @@ def ask_about_video(video_id: UUID, request: QuestionRequest):
 
                 if cursor.fetchone() is None:
                     raise HTTPException(
-                        status_code=404,
-                        detail="Conversation not found for this video.",
+                        404,
+                        "Conversation not found for this video.",
                     )
 
-    # Create a conversation if this is a new chat.
     if conversation_id is None:
         conversation_id = UUID(create_conversation(str(video_id)))
 
@@ -71,7 +64,12 @@ def ask_about_video(video_id: UUID, request: QuestionRequest):
     video_id_str = str(video_id)
 
     try:
-        # Save the user's question.
+        answer = ask_video(
+            video_id=video_id_str,
+            question=request.question,
+            conversation_id=conversation_id_str,
+        )
+
         save_chat_message(
             conversation_id_str,
             video_id_str,
@@ -79,14 +77,6 @@ def ask_about_video(video_id: UUID, request: QuestionRequest):
             request.question,
         )
 
-        # Generate an evidence-based answer.
-        answer = ask_video(
-            video_id=video_id_str,
-            question=request.question,
-            conversation_id=conversation_id_str,
-        )
-
-        # Save the assistant's answer.
         save_chat_message(
             conversation_id_str,
             video_id_str,
@@ -103,6 +93,6 @@ def ask_about_video(video_id: UUID, request: QuestionRequest):
 
     except Exception:
         raise HTTPException(
-            status_code=500,
-            detail="Unable to process the question.",
+            500,
+            "Unable to process the question.",
         )

@@ -6,3 +6,4 @@ psycopg[binary]
 fastapi
 uvicorn[standard]
 python-multipart==0.0.37
+argon2-cffi

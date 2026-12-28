@@ -1,8 +1,9 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
+from src.auth import get_current_admin
 from src.database import get_connection
 
 router = APIRouter(
@@ -21,6 +22,7 @@ def list_observations(
     ),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    admin: dict = Depends(get_current_admin),
 ):
     conditions = ["o.video_id = %s"]
     parameters = [video_id]
@@ -71,7 +73,11 @@ def list_observations(
 
 
 @router.get("/{observation_id}")
-def get_observation(video_id: UUID, observation_id: UUID):
+def get_observation(
+    video_id: UUID,
+    observation_id: UUID,
+    admin: dict = Depends(get_current_admin),
+):
     with get_connection() as connection:
         with connection.cursor() as cursor:
             cursor.execute(

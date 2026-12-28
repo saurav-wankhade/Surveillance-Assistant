@@ -1,14 +1,16 @@
 
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
   Radar,
   Bot,
   Radio,
-  Settings,
   Activity,
   Crosshair,
+  LogOut,
 } from "lucide-react";
+
+import { useAuth } from "../../context/AuthContext";
 
 const navigation = [
   {
@@ -29,9 +31,21 @@ const navigation = [
 ];
 
 export default function Sidebar() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { logout, admin } = useAuth();
+
+  async function handleLogout() {
+    try {
+      await logout();
+      navigate("/login", { replace: true });
+    } catch (error) {
+      console.error("Logout failed:", error);
+    }
+  }
+
   return (
     <aside className="flex h-screen w-64 shrink-0 flex-col border-r border-[#D8D0B9] bg-[#EDE8D9]">
-      {/* Brand */}
       <div className="border-b border-[#D8D0B9] px-6 py-6">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center border border-[#68775A] bg-[#68775A] text-[#FAF8F1]">
@@ -40,7 +54,7 @@ export default function Sidebar() {
 
           <div>
             <h1 className="font-mono text-sm font-bold tracking-tight">
-              AEROSCOPE
+              SURVEILLANCE
             </h1>
             <p className="font-mono text-[9px] tracking-[0.15em] text-[#858477]">
               INTELLIGENCE SYSTEM
@@ -49,7 +63,6 @@ export default function Sidebar() {
         </div>
       </div>
 
-      {/* System status */}
       <div className="mx-4 mt-6 border border-[#D8D0B9] bg-[#F4F0E5] p-3">
         <div className="mb-2 flex items-center gap-2">
           <Radio size={14} className="text-[#68775A]" />
@@ -66,7 +79,6 @@ export default function Sidebar() {
         </div>
       </div>
 
-      {/* Navigation */}
       <div className="mt-8 px-4">
         <p className="mb-3 px-3 font-mono text-[10px] tracking-[0.15em] text-[#858477]">
           WORKSPACE
@@ -81,13 +93,21 @@ export default function Sidebar() {
                 key={item.path}
                 to={item.path}
                 end={item.path === "/"}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 border px-3 py-3 text-sm transition-colors ${
+                className={() => {
+                  const isAssistantActive =
+                    item.path === "/assistant" &&
+                    (location.pathname === "/assistant" ||
+                      location.pathname.endsWith("/assistant"));
+
+                  const isActive =
+                    location.pathname === item.path || isAssistantActive;
+
+                  return `flex items-center gap-3 border px-3 py-3 text-sm transition-colors ${
                     isActive
                       ? "border-[#68775A] bg-[#68775A] text-[#FAF8F1]"
                       : "border-transparent text-[#625F52] hover:border-[#D8D0B9] hover:bg-[#F4F0E5]"
-                  }`
-                }
+                  }`;
+                }}
               >
                 <Icon size={17} strokeWidth={1.8} />
                 {item.label}
@@ -97,7 +117,6 @@ export default function Sidebar() {
         </nav>
       </div>
 
-      {/* Bottom section */}
       <div className="mt-auto border-t border-[#D8D0B9] p-4">
         <div className="flex items-center gap-3 px-2 py-3 text-[#858477]">
           <Activity size={16} />
@@ -106,13 +125,23 @@ export default function Sidebar() {
           </span>
         </div>
 
-        <button className="flex w-full items-center gap-3 px-2 py-2 text-sm text-[#625F52] hover:text-[#302F28]">
-          <Settings size={16} />
-          Settings
+        <div className="px-2 py-2">
+          <p className="text-xs text-[#858477]">Signed in as</p>
+          <p className="truncate text-sm font-medium text-[#302F28]">
+            {admin?.username}
+          </p>
+        </div>
+
+        <button
+          onClick={handleLogout}
+          className="flex w-full items-center gap-3 px-2 py-2 text-sm text-[#625F52] transition-colors hover:text-red-700"
+        >
+          <LogOut size={16} />
+          Sign out
         </button>
 
         <p className="mt-4 font-mono text-[9px] text-[#A29B88]">
-          AEROSCOPE SYSTEMS / V1.0
+          SURVEILLANCE INTELLIGENCE / V1.0
         </p>
       </div>
     </aside>
