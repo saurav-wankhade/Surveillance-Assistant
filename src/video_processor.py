@@ -7,6 +7,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from google import genai
+from google.genai.errors import ServerError
 from google.genai import types
 
 from src.event_extractor import (
@@ -21,6 +22,29 @@ load_dotenv()
 
 API_KEY = os.getenv("GEMINI_API_KEY")
 MODEL_NAME = os.getenv("GEMINI_MODEL")
+
+MAX_CONTENT_GENERATION_ATTEMPTS = 3
+
+
+def generate_content_with_retry(client, **request):
+    """Retry video-analysis requests when Gemini is temporarily unavailable."""
+
+    for attempt in range(MAX_CONTENT_GENERATION_ATTEMPTS):
+        try:
+            return client.models.generate_content(**request)
+        except ServerError as error:
+            if (
+                error.code != 503
+                or attempt == MAX_CONTENT_GENERATION_ATTEMPTS - 1
+            ):
+                raise
+
+            delay_seconds = 5 * (2 ** attempt)
+            print(
+                "Gemini is temporarily unavailable. "
+                f"Retrying in {delay_seconds} seconds."
+            )
+            time.sleep(delay_seconds)
 
 
 def upload_video(client, video_path):
@@ -181,7 +205,8 @@ def extract_observations(
 
     print("\nStage 1: Extracting observations...")
 
-    response = client.models.generate_content(
+    response = generate_content_with_retry(
+        client,
         model=MODEL_NAME,
         contents=[video_file, prompt],
         config=types.GenerateContentConfig(
@@ -254,7 +279,8 @@ def extract_events(
 
     print("\nStage 2: Extracting events...")
 
-    response = client.models.generate_content(
+    response = generate_content_with_retry(
+        client,
         model=MODEL_NAME,
         contents=prompt,
         config=types.GenerateContentConfig(

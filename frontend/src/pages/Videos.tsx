@@ -5,6 +5,48 @@ import { Upload, Video as VideoIcon, RefreshCw, Clock } from "lucide-react";
 import { apiRequest, uploadVideo } from "../services/api";
 import type { Video } from "../types";
 
+function readVideoDuration(file: File): Promise<number> {
+  const objectUrl = URL.createObjectURL(file);
+  const video = document.createElement("video");
+  video.preload = "metadata";
+
+  return new Promise((resolve, reject) => {
+    const timeoutId = window.setTimeout(() => {
+      cleanup();
+      reject(new Error("Timed out while reading video metadata."));
+    }, 15000);
+
+    function cleanup() {
+      window.clearTimeout(timeoutId);
+      video.removeEventListener("loadedmetadata", onLoadedMetadata);
+      video.removeEventListener("error", onError);
+      URL.revokeObjectURL(objectUrl);
+    }
+
+    function onLoadedMetadata() {
+      const duration = video.duration;
+      cleanup();
+
+      if (!Number.isFinite(duration) || duration <= 0) {
+        reject(new Error("Unable to read a valid duration from this video."));
+        return;
+      }
+
+      resolve(duration);
+    }
+
+    function onError() {
+      cleanup();
+      reject(new Error("Your browser could not read this video's metadata."));
+    }
+
+    video.addEventListener("loadedmetadata", onLoadedMetadata);
+    video.addEventListener("error", onError);
+    video.src = objectUrl;
+    video.load();
+  });
+}
+
 export default function Videos() {
   const [videos, setVideos] = useState<Video[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,7 +86,8 @@ export default function Videos() {
     setError("");
 
     try {
-      await uploadVideo(file);
+      const durationSeconds = await readVideoDuration(file);
+      await uploadVideo(file, durationSeconds);
       await loadVideos();
     } catch (err) {
       setError(

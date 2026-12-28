@@ -1,4 +1,5 @@
 
+import math
 import logging
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -8,6 +9,7 @@ from fastapi import (
     BackgroundTasks,
     Depends,
     File,
+    Form,
     HTTPException,
     UploadFile,
 )
@@ -117,6 +119,7 @@ def list_videos(
 async def upload_video(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
+    duration_seconds: float | None = Form(default=None),
     admin: dict = Depends(require_csrf),
 ):
     """Upload an MP4 video and start background processing."""
@@ -190,23 +193,33 @@ async def upload_video(
     try:
         duration = get_video_duration(video_path)
 
-    except (OSError, ValueError):
-        logging.exception(
-            "Unable to determine MP4 duration for uploaded video %s",
+    except (OSError, ValueError) as error:
+        if duration_seconds is None:
+            logging.exception(
+                "Unable to determine MP4 duration for uploaded video %s",
+                original_filename,
+            )
+            video_path.unlink(missing_ok=True)
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Unable to determine a valid duration from this MP4 video."
+                ),
+            ) from error
+
+        logging.warning(
+            "Using browser-reported duration for %s after MP4 metadata "
+            "parsing failed: %s",
             original_filename,
+            error,
         )
-        video_path.unlink(missing_ok=True)
+        duration = duration_seconds
 
-        raise HTTPException(
-            status_code=400,
-            detail="Unable to determine a valid duration from this MP4 video.",
-        )
-
-    if duration < 0.01:
+    if not math.isfinite(duration) or duration < 0.01:
         video_path.unlink(missing_ok=True)
         raise HTTPException(
             status_code=400,
-            detail="The video must be at least 0.01 seconds long.",
+            detail="The video must have a valid duration of at least 0.01 seconds.",
         )
 
     try:

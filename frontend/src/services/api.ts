@@ -84,7 +84,10 @@ export async function refreshCsrfToken(): Promise<void> {
   csrfToken = result.csrf_token;
 }
 
-export async function uploadVideo(file: File): Promise<{
+export async function uploadVideo(
+  file: File,
+  durationSeconds: number,
+): Promise<{
   message: string;
   video_id: string;
   filename: string;
@@ -93,6 +96,7 @@ export async function uploadVideo(file: File): Promise<{
 }> {
   const formData = new FormData();
   formData.append("file", file);
+  formData.append("duration_seconds", durationSeconds.toString());
 
   return apiRequest("/videos/upload", {
     method: "POST",
