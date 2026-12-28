@@ -58,9 +58,9 @@ export default function Events() {
         const results = await Promise.all(
           completedVideos.map(async (video) => {
             const [eventData, observationData] = await Promise.all([
-              apiRequest<Event[]>(`/videos/${video.id}/events`),
+              apiRequest<Event[]>(`/videos/${video.id}/events/`),
               apiRequest<Observation[]>(
-                `/videos/${video.id}/observations`,
+                  `/videos/${video.id}/observations/`,
               ),
             ]);
 
