@@ -29,6 +29,35 @@ export interface Event {
   concern_level: "none" | "low" | "moderate" | "high";
 }
 
+export interface IndexedFrame {
+  id: string;
+  frame_number: number;
+  timestamp_seconds: number;
+  timestamp: string;
+  scene_number: number;
+  description: string;
+  entities: string[];
+}
+
+export interface TelemetrySample {
+  frame_number: number;
+  timestamp_seconds: number;
+  location: string;
+  x_m: number;
+  y_m: number;
+  altitude_m: number;
+  heading_deg: number;
+}
+
+export interface SecurityAlert {
+  id: string;
+  event_id: string;
+  alert_type: string;
+  severity: "info" | "warning" | "critical";
+  message: string;
+  timestamp_seconds: number;
+}
+
 
 export interface ConcernDistribution {
   none: number;

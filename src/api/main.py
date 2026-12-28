@@ -11,6 +11,7 @@ from src.api.routes import (
     observations,
     events,
     dashboard,
+    intelligence,
 )
 
 app = FastAPI(
@@ -43,6 +44,7 @@ app.include_router(videos.router)
 app.include_router(observations.router)
 app.include_router(events.router)
 app.include_router(dashboard.router)
+app.include_router(intelligence.router)
 app.include_router(agent.router)
 
 

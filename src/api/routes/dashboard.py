@@ -83,10 +83,18 @@ def get_video_dashboard(
             "created_at": video[5],
         },
         "statistics": {
-            "scene_count": scene_count,
-            "observation_count": observation_count,
-            "event_count": event_count,
+            "total_scenes": scene_count,
+            "total_observations": observation_count,
+            "total_events": event_count,
+            "concern_distribution": {
+                "none": concern_distribution.get("none", 0),
+                "low": concern_distribution.get("low", 0),
+                "moderate": concern_distribution.get("moderate", 0),
+                "high": concern_distribution.get("high", 0),
+            },
+            "category_distribution": [
+                {"category": category, "count": count}
+                for category, count in category_distribution.items()
+            ],
         },
-        "concern_distribution": concern_distribution,
-        "category_distribution": category_distribution,
     }

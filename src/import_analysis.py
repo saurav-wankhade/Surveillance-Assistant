@@ -4,6 +4,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from src.database import get_connection
+from src.intelligence import build_simulated_telemetry, derive_alert
 
 
 def import_analysis(
@@ -31,6 +32,7 @@ def import_analysis(
 
     scene_ids = {}
     observation_ids = {}
+    imported_observations = []
 
     with get_connection() as connection:
         with connection.cursor() as cursor:
@@ -75,6 +77,7 @@ def import_analysis(
             # 3. Insert observations.
             for observation in analysis["observations"]:
                 observation_id = uuid4()
+                imported_observations.append((observation, observation_id))
 
                 observation_ids[
                     observation["description"]
@@ -106,7 +109,80 @@ def import_analysis(
                     ),
                 )
 
-            # 4. Insert events.
+            # 4. Index each analyzed observation as a searchable keyframe.
+            ordered_observations = sorted(
+                enumerate(imported_observations),
+                key=lambda item: (
+                    item[1][0]["timestamp_seconds"],
+                    item[0],
+                ),
+            )
+
+            for frame_number, (_, (observation, observation_id)) in enumerate(
+                ordered_observations,
+                start=1,
+            ):
+                cursor.execute(
+                    """
+                    INSERT INTO video_frames (
+                        id,
+                        video_id,
+                        scene_id,
+                        observation_id,
+                        frame_number,
+                        timestamp_seconds,
+                        timestamp_display,
+                        description,
+                        entities
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        uuid4(),
+                        video_id,
+                        scene_ids[observation["scene_id"]],
+                        observation_id,
+                        frame_number,
+                        observation["timestamp_seconds"],
+                        observation["timestamp"],
+                        observation["description"],
+                        json.dumps(observation["entities"]),
+                    ),
+                )
+
+            # Telemetry is synthetic and explicitly uses property-local coordinates.
+            for sample in build_simulated_telemetry(
+                [item[0] for item in imported_observations]
+            ):
+                cursor.execute(
+                    """
+                    INSERT INTO drone_telemetry (
+                        id,
+                        video_id,
+                        frame_number,
+                        timestamp_seconds,
+                        location,
+                        x_m,
+                        y_m,
+                        altitude_m,
+                        heading_deg
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        uuid4(),
+                        video_id,
+                        sample["frame_number"],
+                        sample["timestamp_seconds"],
+                        sample["location"],
+                        sample["x_m"],
+                        sample["y_m"],
+                        sample["altitude_m"],
+                        sample["heading_deg"],
+                    ),
+                )
+
+            # 5. Insert events.
             for event in analysis["events"]:
                 event_id = uuid4()
 
@@ -138,7 +214,33 @@ def import_analysis(
                     ),
                 )
 
-                # 5. Link events to supporting observations.
+                alert = derive_alert(event)
+                if alert is not None:
+                    cursor.execute(
+                        """
+                        INSERT INTO security_alerts (
+                            id,
+                            video_id,
+                            event_id,
+                            alert_type,
+                            severity,
+                            message,
+                            timestamp_seconds
+                        )
+                        VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        """,
+                        (
+                            uuid4(),
+                            video_id,
+                            event_id,
+                            alert["alert_type"],
+                            alert["severity"],
+                            alert["message"],
+                            event["start_seconds"],
+                        ),
+                    )
+
+                # 6. Link events to supporting observations.
                 for description in event["supporting_observations"]:
                     observation_id = observation_ids.get(description)
 
@@ -160,7 +262,7 @@ def import_analysis(
                         (event_id, observation_id, video_id),
                     )
 
-            # 6. Mark the video as completed.
+            # 7. Mark the video as completed.
             cursor.execute(
                 """
                 UPDATE videos

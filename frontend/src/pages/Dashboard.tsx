@@ -9,15 +9,30 @@ import {
   AlertTriangle,
   MessageSquare,
   ArrowLeft,
+  Bell,
+  MapPin,
+  Search,
 } from "lucide-react";
 import { apiRequest } from "../services/api";
-import type { DashboardResponse } from "../types";
+import type {
+  DashboardResponse,
+  IndexedFrame,
+  SecurityAlert,
+  TelemetrySample,
+} from "../types";
 
 export default function Dashboard() {
   const { videoId } = useParams<{ videoId: string }>();
   const navigate = useNavigate();
 
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
+  const [frames, setFrames] = useState<IndexedFrame[]>([]);
+  const [telemetry, setTelemetry] = useState<TelemetrySample[]>([]);
+  const [alerts, setAlerts] = useState<SecurityAlert[]>([]);
+  const [frameKeyword, setFrameKeyword] = useState("");
+  const [frameStart, setFrameStart] = useState("");
+  const [frameEnd, setFrameEnd] = useState("");
+  const [framesLoading, setFramesLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,10 +44,23 @@ export default function Dashboard() {
       setError(null);
 
       try {
-        const data = await apiRequest<DashboardResponse>(
-          `/videos/${videoId}/dashboard/`,
-        );
-        setDashboard(data);
+        const [dashboardData, frameData, telemetryData, alertData] =
+          await Promise.all([
+            apiRequest<DashboardResponse>(`/videos/${videoId}/dashboard/`),
+            apiRequest<IndexedFrame[]>(
+              `/videos/${videoId}/frames?limit=8`,
+            ),
+            apiRequest<TelemetrySample[]>(
+              `/videos/${videoId}/telemetry?limit=8`,
+            ),
+            apiRequest<SecurityAlert[]>(
+              `/videos/${videoId}/alerts?limit=8`,
+            ),
+          ]);
+        setDashboard(dashboardData);
+        setFrames(frameData);
+        setTelemetry(telemetryData);
+        setAlerts(alertData);
       } catch {
         setError("Unable to load dashboard data. Check that the API is running.");
       } finally {
@@ -42,6 +70,33 @@ export default function Dashboard() {
 
     loadDashboard();
   }, [videoId]);
+
+  async function searchFrames(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!videoId) return;
+
+    const params = new URLSearchParams();
+    if (frameKeyword.trim()) params.set("keyword", frameKeyword.trim());
+    if (frameStart) params.set("start_seconds", frameStart);
+    if (frameEnd) params.set("end_seconds", frameEnd);
+
+    setFramesLoading(true);
+    setError(null);
+
+    try {
+      const query = params.size > 0 ? `?${params.toString()}` : "";
+      const result = await apiRequest<IndexedFrame[]>(
+        `/videos/${videoId}/frames${query}`,
+      );
+      setFrames(result);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to search indexed frames.",
+      );
+    } finally {
+      setFramesLoading(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -157,6 +212,174 @@ export default function Dashboard() {
             </div>
           );
         })}
+      </section>
+
+      <section className="mb-8 grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <div className="border border-[#D8D0B9] bg-paper p-5">
+          <div className="mb-4">
+            <p className="font-mono text-[10px] tracking-wider text-muted">
+              SEARCHABLE KEYFRAMES
+            </p>
+            <h2 className="mt-1 text-lg font-semibold">Frame Index</h2>
+            <p className="mt-1 text-xs leading-5 text-muted">
+              One indexed record per analyzed observation; search by visible
+              object or video time.
+            </p>
+          </div>
+
+          <form
+            onSubmit={searchFrames}
+            className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2"
+          >
+            <input
+              value={frameKeyword}
+              onChange={(event) => setFrameKeyword(event.target.value)}
+              placeholder="Object or activity"
+              aria-label="Search frames by object or activity"
+              className="border border-[#D8D0B9] bg-[#FAF8F1] px-3 py-2 text-sm outline-none focus:border-olive sm:col-span-2"
+            />
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={frameStart}
+              onChange={(event) => setFrameStart(event.target.value)}
+              placeholder="From seconds"
+              aria-label="Start time in seconds"
+              className="border border-[#D8D0B9] bg-[#FAF8F1] px-3 py-2 text-sm outline-none focus:border-olive"
+            />
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={frameEnd}
+              onChange={(event) => setFrameEnd(event.target.value)}
+              placeholder="To seconds"
+              aria-label="End time in seconds"
+              className="border border-[#D8D0B9] bg-[#FAF8F1] px-3 py-2 text-sm outline-none focus:border-olive"
+            />
+            <button
+              type="submit"
+              disabled={framesLoading}
+              className="flex items-center justify-center gap-2 bg-olive px-3 py-2 text-sm text-white hover:bg-olive-dark disabled:opacity-60 sm:col-span-2"
+            >
+              <Search size={14} />
+              {framesLoading ? "Searching..." : "Search indexed frames"}
+            </button>
+          </form>
+
+          <div className="max-h-[26rem] space-y-2 overflow-y-auto">
+            {frames.map((frame) => (
+              <article
+                key={frame.id}
+                className="border border-[#E5DFCE] bg-[#FAF8F1] p-3"
+              >
+                <div className="mb-1 flex items-center justify-between gap-3 font-mono text-[10px] text-muted">
+                  <span>
+                    FRAME {String(frame.frame_number).padStart(3, "0")} · SCENE{" "}
+                    {String(frame.scene_number).padStart(2, "0")}
+                  </span>
+                  <span>{frame.timestamp}</span>
+                </div>
+                <p className="text-sm leading-5 text-[#625F52]">
+                  {frame.description}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {frame.entities.map((entity) => (
+                    <span
+                      key={entity}
+                      className="border border-[#D8D0B9] px-2 py-0.5 font-mono text-[9px] text-olive-dark"
+                    >
+                      {entity}
+                    </span>
+                  ))}
+                </div>
+              </article>
+            ))}
+            {frames.length === 0 && (
+              <p className="py-5 text-center text-sm text-muted">
+                No indexed frames match this search.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="space-y-6">
+          <section className="border border-[#D8D0B9] bg-paper p-5">
+            <div className="mb-4 flex items-center gap-2">
+              <Bell size={16} className="text-[#A45F32]" />
+              <div>
+                <p className="font-mono text-[10px] tracking-wider text-muted">
+                  RULE-BASED TRIAGE
+                </p>
+                <h2 className="text-lg font-semibold">Security Alerts</h2>
+              </div>
+            </div>
+            <div className="space-y-2">
+              {alerts.map((alert) => (
+                <article
+                  key={alert.id}
+                  className="border border-[#E5DFCE] bg-[#FAF8F1] p-3"
+                >
+                  <div className="mb-1 flex items-center justify-between gap-3">
+                    <span className="text-sm font-medium">{alert.alert_type.replaceAll("_", " ")}</span>
+                    <span className="font-mono text-[10px] uppercase text-[#963F32]">
+                      {alert.severity} · {Math.floor(alert.timestamp_seconds)}s
+                    </span>
+                  </div>
+                  <p className="text-xs leading-5 text-[#625F52]">
+                    {alert.message}
+                  </p>
+                </article>
+              ))}
+              {alerts.length === 0 && (
+                <p className="py-4 text-sm text-muted">
+                  No alert rules were triggered for this video.
+                </p>
+              )}
+            </div>
+          </section>
+
+          <section className="border border-[#D8D0B9] bg-paper p-5">
+            <div className="mb-4 flex items-center gap-2">
+              <MapPin size={16} className="text-olive" />
+              <div>
+                <p className="font-mono text-[10px] tracking-wider text-muted">
+                  SIMULATED FLIGHT DATA
+                </p>
+                <h2 className="text-lg font-semibold">Drone Telemetry</h2>
+              </div>
+            </div>
+            <p className="mb-3 text-xs leading-5 text-muted">
+              Illustrative property-local coordinates and altitude, aligned to
+              analyzed timestamps; not live GPS.
+            </p>
+            <div className="space-y-2">
+              {telemetry.map((sample) => (
+                <div
+                  key={`${sample.frame_number}-${sample.timestamp_seconds}`}
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-[#E5DFCE] pt-2 text-xs"
+                >
+                  <span className="flex items-center gap-2 text-[#625F52]">
+                    <span className="font-mono text-[10px] text-muted">
+                      {Math.floor(sample.timestamp_seconds)}s
+                    </span>
+                    <span className="capitalize">{sample.location}</span>
+                  </span>
+                  <span className="font-mono text-[10px] text-muted">
+                    {sample.altitude_m.toFixed(0)}m ALT · ({sample.x_m.toFixed(0)},{" "}
+                    {sample.y_m.toFixed(0)})m
+                  </span>
+                </div>
+              ))}
+              {telemetry.length === 0 && (
+                <p className="py-4 text-sm text-muted">
+                  No simulated telemetry samples are available.
+                </p>
+              )}
+            </div>
+          </section>
+        </div>
       </section>
 
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-2">
