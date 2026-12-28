@@ -1,5 +1,5 @@
 import { Outlet } from "react-router-dom";
-import Sidebar from "./sidebar.tsx";
+import Sidebar from "./Sidebar.tsx";
 
 export default function AppLayout() {
   return (
